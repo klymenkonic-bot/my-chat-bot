@@ -1,3 +1,4 @@
+Plaintext
 flask
 pyTelegramBotAPI
-openai
+google-genai
