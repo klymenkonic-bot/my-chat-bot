@@ -2,18 +2,16 @@ import os
 import random
 import time
 from flask import Flask, request
-from openai import OpenAI
+from google import genai
+from google.genai import types
 import telebot
 
 # Создаем Flask-приложение для вебхуков
 app = Flask(__name__)
 
 BOT_TOKEN = os.environ.get('BOT_TOKEN')
-# Инициализация клиента DeepSeek (через библиотеку openai)
-ai_client = OpenAI(
-    api_key=os.environ.get('DEEPSEEK_API_KEY'),
-    base_url='https://api.deepseek.com',
-)
+# Клиент автоматически подтягивает GEMINI_API_KEY из переменных окружения Render
+ai_client = genai.Client()
 
 # Если CHAT_ID не задан, по умолчанию 0 (для удобства тестов в ЛС)
 CHAT_ID_RAW = os.environ.get('CHAT_ID', '0')
@@ -34,29 +32,28 @@ SYSTEM_PROMPT = """
 
 
 def ask_ai(prompt_text):
-  # Делаем до 3 попыток на случай временных задержек сети
+  # Делаем до 3 попыток на случай временных перегрузок сервера Google (ошибка 503)
   for attempt in range(3):
     try:
-      print(
-          f'🔄 Отправка запроса в DeepSeek (попытка {attempt + 1})...',
-          flush=True,
+      print(f'🔄 Отправка запроса в Gemini (попытка {attempt + 1})...', flush=True)
+      
+      response = ai_client.models.generate_content(
+          model='gemini-2.5-flash',
+          contents=prompt_text,
+          config=types.GenerateContentConfig(
+              system_instruction=SYSTEM_PROMPT,
+              temperature=0.9,
+          ),
       )
-
-      response = ai_client.chat.completions.create(
-          model='deepseek-chat',  # Основная быстрая модель DeepSeek
-          messages=[
-              {'role': 'system', 'content': SYSTEM_PROMPT},
-              {'role': 'user', 'content': prompt_text},
-          ],
-          stream=False,
-      )
-
-      print('✅ Ответ от DeepSeek успешно получен.', flush=True)
-      return response.choices[0].message.content.strip()
+      
+      print('✅ Ответ от Gemini успешно получен.', flush=True)
+      return response.text.strip()
     except Exception as e:
       print(f'⚠️ Ошибка ИИ (попытка {attempt + 1}): {e}', flush=True)
-      time.sleep(2)
-      continue
+      if '503' in str(e) or 'UNAVAILABLE' in str(e):
+        time.sleep(2)
+        continue
+      break
   return None
 
 
