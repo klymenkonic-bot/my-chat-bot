@@ -37,7 +37,7 @@ def ask_ai(prompt_text):
     try:
       print(f'🔄 Отправка запроса в Gemini (попытка {attempt + 1})...', flush=True)
       response = ai_client.models.generate_content(
-          model='gemini-2.5-flash',
+         model='gemini-3.8-flash',
           contents=prompt_text,
           config=types.GenerateContentConfig(
               system_instruction=SYSTEM_PROMPT,
