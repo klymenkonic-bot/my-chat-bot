@@ -10,10 +10,10 @@ import telebot
 app = Flask(__name__)
 
 BOT_TOKEN = os.environ.get('BOT_TOKEN')
-# Автоматически подтягивает GEMINI_API_KEY из переменных окружения Render
+# Клиент автоматически подтягивает GEMINI_API_KEY из переменных окружения Render
 ai_client = genai.Client()
 
-# Если CHAT_ID не задан, по умолчанию 0 (разрешаем тесты)
+# Если CHAT_ID не задан, по умолчанию 0 (для удобства тестов в ЛС)
 CHAT_ID_RAW = os.environ.get('CHAT_ID', '0')
 CHAT_ID = int(CHAT_ID_RAW) if CHAT_ID_RAW else 0
 
@@ -32,28 +32,33 @@ SYSTEM_PROMPT = """
 
 
 def ask_ai(prompt_text):
-  try:
-    print('🔄 Отправка запроса в Gemini...', flush=True)
-    response = ai_client.models.generate_content(
-        model='gemini-3.8-flash',
-        contents=prompt_text,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
-            temperature=0.9,
-        ),
-    )
-    print('✅ Ответ от Gemini успешно получен.', flush=True)
-    return response.text.strip()
-  except Exception as e:
-    print(f'❌ ОШИБКА ИИ: {e}', flush=True)
-    return None
+  # Делаем до 3 попыток на случай временных перегрузок сервера Google (ошибка 503)
+  for attempt in range(3):
+    try:
+      print(f'🔄 Отправка запроса в Gemini (попытка {attempt + 1})...', flush=True)
+      response = ai_client.models.generate_content(
+          model='gemini-2.5-flash',
+          contents=prompt_text,
+          config=types.GenerateContentConfig(
+              system_instruction=SYSTEM_PROMPT,
+              temperature=0.9,
+          ),
+      )
+      print('✅ Ответ от Gemini успешно получен.', flush=True)
+      return response.text.strip()
+    except Exception as e:
+      print(f'⚠️ Ошибка ИИ (попытка {attempt + 1}): {e}', flush=True)
+      if '503' in str(e) or 'UNAVAILABLE' in str(e):
+        time.sleep(2)
+        continue
+      break
+  return None
 
 
 @bot.message_handler(func=lambda message: True)
 def handle_message(message):
   global last_message_time, chat_history
 
-  # Моментальный вывод в логи Render каждого входящего сообщения
   print(
       f'📩 Получено сообщение от "{message.from_user.first_name}"'
       f' (ID: {message.chat.id}): {message.text}',
@@ -63,7 +68,7 @@ def handle_message(message):
   if not message.text:
     return
 
-  # Если CHAT_ID задан, в групповых чатах проверяем его, но в ЛС (chat.id > 0) отвечаем всегда для тестов
+  # Если CHAT_ID задан, в групповых чатах проверяем его, но в ЛС (chat.id > 0) отвечаем всегда
   if CHAT_ID != 0 and message.chat.id < 0 and message.chat.id != CHAT_ID:
     print(
         '⚠️ Сообщение проигнорировано: не совпадает CHAT_ID группы.', flush=True
@@ -84,7 +89,7 @@ def handle_message(message):
   except Exception:
     bot_username = ''
 
-  # Условия ответа: личные сообщения (chat.id > 0), упоминание по имени/слову "бот" или случайный шанс 25% в группе
+  # Условия ответа: личные сообщения, упоминание по имени/слову "бот" или случайный шанс 25%
   is_mentioned = (
       message.chat.id > 0
       or (
