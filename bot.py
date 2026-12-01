@@ -16,7 +16,7 @@ CHAT_ID_RAW = os.environ.get('CHAT_ID', '0')
 CHAT_ID = int(CHAT_ID_RAW) if CHAT_ID_RAW else 0
 
 bot = telebot.TeleBot(BOT_TOKEN)
-ai_client = genai.Client(api_key=GEMINI_KEY)
+ai_client = genai.Client()
 
 chat_history = []
 last_message_time = time.time()
