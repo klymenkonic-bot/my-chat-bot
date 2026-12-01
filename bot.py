@@ -6,13 +6,14 @@ from google import genai
 from google.genai import types
 import telebot
 
-# Создаем Flask-приложение для вебхуков (обязательно для Gunicorn!)
+# Создаем Flask-приложение для вебхуков
 app = Flask(__name__)
 
 BOT_TOKEN = os.environ.get('BOT_TOKEN')
 GEMINI_KEY = os.environ.get('GEMINI_KEY')
-CHAT_ID = int(os.environ.get('CHAT_ID', '0'))
-RENDER_URL = os.environ.get('RENDER_URL')
+# Если CHAT_ID не задан, разрешаем отвечать везде для теста
+CHAT_ID_RAW = os.environ.get('CHAT_ID', '0')
+CHAT_ID = int(CHAT_ID_RAW) if CHAT_ID_RAW else 0
 
 bot = telebot.TeleBot(BOT_TOKEN)
 ai_client = genai.Client(api_key=GEMINI_KEY)
@@ -31,6 +32,7 @@ SYSTEM_PROMPT = """
 
 def ask_ai(prompt_text):
   try:
+    print(f'Отправка запроса в Gemini...')
     response = ai_client.models.generate_content(
         model='gemini-2.5-flash',
         contents=prompt_text,
@@ -39,9 +41,10 @@ def ask_ai(prompt_text):
             temperature=0.9,
         ),
     )
+    print(f'Ответ от Gemini получен успешно.')
     return response.text.strip()
   except Exception as e:
-    print(f'Ошибка ИИ: {e}')
+    print(f'❌ ОШИБКА ИИ: {e}')
     return None
 
 
@@ -49,7 +52,18 @@ def ask_ai(prompt_text):
 def handle_message(message):
   global last_message_time, chat_history
 
-  if message.chat.id != CHAT_ID or not message.text:
+  # Логируем в консоль Render всё, что приходит от Telegram
+  print(
+      f'Получено сообщение от {message.from_user.first_name} в чате'
+      f' {message.chat.id}: {message.text}'
+  )
+
+  if not message.text:
+    return
+
+  # Если CHAT_ID задан, проверяем его, но в ЛС (когда chat.id > 0) разрешаем отвечать всегда для теста
+  if CHAT_ID != 0 and message.chat.id < 0 and message.chat.id != CHAT_ID:
+    print(f'Сообщение проигнорировано: не совпадает CHAT_ID группы.')
     return
 
   last_message_time = time.time()
@@ -59,13 +73,21 @@ def handle_message(message):
   if len(chat_history) > 15:
     chat_history.pop(0)
 
-  bot_username = bot.get_me().username.lower()
+  # Определяем целевой чат для ответа (куда отправлять ответ бота)
+  target_chat_id = message.chat.id
+
+  try:
+    bot_username = bot.get_me().username.lower()
+  except Exception:
+    bot_username = ''
+
   is_mentioned = (
-      (
+      message.chat.id > 0  # В личных сообщениях отвечаем всегда
+      or (
           message.reply_to_message
           and message.reply_to_message.from_user.id == bot.get_me().id
       )
-      or (bot_username in message.text.lower())
+      or (bot_username and bot_username in message.text.lower())
       or ('бот' in message.text.lower())
   )
 
@@ -74,8 +96,11 @@ def handle_message(message):
     prompt = f'Вот последние сообщения из нашего чата:\n{context}\n\nВклинься в разговор или ответь на последнее сообщение в своем стиле:'
     reply = ask_ai(prompt)
     if reply:
-      bot.send_message(CHAT_ID, reply)
+      bot.send_message(target_chat_id, reply)
       chat_history.append(f'Ты: {reply}')
+      print(f'Ответ успешно отправлен в чат {target_chat_id}')
+    else:
+      print(f'Не удалось получить ответ от ИИ.')
 
 
 @app.route('/' + BOT_TOKEN, methods=['POST'])
@@ -88,20 +113,8 @@ def get_message():
 
 @app.route('/')
 def ping():
-  global last_message_time
-  if time.time() - last_message_time > SILENCE_SECONDS and CHAT_ID != 0:
-    last_message_time = time.time()
-    wake_up_msg = ask_ai(
-        'В чате уже несколько часов полная тишина, все пропали. Вкинь короткую'
-        ' смешную фразу или вопрос, чтобы расшевелить друзей!'
-    )
-    if wake_up_msg:
-      bot.send_message(CHAT_ID, wake_up_msg)
   return 'Бот в сети!', 200
 
 
 if __name__ == '__main__':
-  if RENDER_URL:
-    bot.remove_webhook()
-    bot.set_webhook(url=f'{RENDER_URL}/{BOT_TOKEN}')
   app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)))
