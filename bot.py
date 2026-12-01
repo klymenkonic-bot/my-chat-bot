@@ -10,13 +10,14 @@ import telebot
 app = Flask(__name__)
 
 BOT_TOKEN = os.environ.get('BOT_TOKEN')
-GEMINI_KEY = os.environ.get('GEMINI_KEY')
-# Если CHAT_ID не задан, разрешаем отвечать везде для теста
+# Автоматически подтягивает GEMINI_API_KEY из переменных окружения Render
+ai_client = genai.Client()
+
+# Если CHAT_ID не задан, по умолчанию 0 (разрешаем тесты)
 CHAT_ID_RAW = os.environ.get('CHAT_ID', '0')
 CHAT_ID = int(CHAT_ID_RAW) if CHAT_ID_RAW else 0
 
 bot = telebot.TeleBot(BOT_TOKEN)
-ai_client = genai.Client()
 
 chat_history = []
 last_message_time = time.time()
@@ -32,7 +33,7 @@ SYSTEM_PROMPT = """
 
 def ask_ai(prompt_text):
   try:
-    print(f'Отправка запроса в Gemini...')
+    print('🔄 Отправка запроса в Gemini...', flush=True)
     response = ai_client.models.generate_content(
         model='gemini-2.5-flash',
         contents=prompt_text,
@@ -41,10 +42,10 @@ def ask_ai(prompt_text):
             temperature=0.9,
         ),
     )
-    print(f'Ответ от Gemini получен успешно.')
+    print('✅ Ответ от Gemini успешно получен.', flush=True)
     return response.text.strip()
   except Exception as e:
-    print(f'❌ ОШИБКА ИИ: {e}')
+    print(f'❌ ОШИБКА ИИ: {e}', flush=True)
     return None
 
 
@@ -52,18 +53,21 @@ def ask_ai(prompt_text):
 def handle_message(message):
   global last_message_time, chat_history
 
-  # Логируем в консоль Render всё, что приходит от Telegram
+  # Моментальный вывод в логи Render каждого входящего сообщения
   print(
-      f'Получено сообщение от {message.from_user.first_name} в чате'
-      f' {message.chat.id}: {message.text}'
+      f'📩 Получено сообщение от "{message.from_user.first_name}"'
+      f' (ID: {message.chat.id}): {message.text}',
+      flush=True,
   )
 
   if not message.text:
     return
 
-  # Если CHAT_ID задан, проверяем его, но в ЛС (когда chat.id > 0) разрешаем отвечать всегда для теста
+  # Если CHAT_ID задан, в групповых чатах проверяем его, но в ЛС (chat.id > 0) отвечаем всегда для тестов
   if CHAT_ID != 0 and message.chat.id < 0 and message.chat.id != CHAT_ID:
-    print(f'Сообщение проигнорировано: не совпадает CHAT_ID группы.')
+    print(
+        '⚠️ Сообщение проигнорировано: не совпадает CHAT_ID группы.', flush=True
+    )
     return
 
   last_message_time = time.time()
@@ -73,7 +77,6 @@ def handle_message(message):
   if len(chat_history) > 15:
     chat_history.pop(0)
 
-  # Определяем целевой чат для ответа (куда отправлять ответ бота)
   target_chat_id = message.chat.id
 
   try:
@@ -81,8 +84,9 @@ def handle_message(message):
   except Exception:
     bot_username = ''
 
+  # Условия ответа: личные сообщения (chat.id > 0), упоминание по имени/слову "бот" или случайный шанс 25% в группе
   is_mentioned = (
-      message.chat.id > 0  # В личных сообщениях отвечаем всегда
+      message.chat.id > 0
       or (
           message.reply_to_message
           and message.reply_to_message.from_user.id == bot.get_me().id
@@ -98,9 +102,9 @@ def handle_message(message):
     if reply:
       bot.send_message(target_chat_id, reply)
       chat_history.append(f'Ты: {reply}')
-      print(f'Ответ успешно отправлен в чат {target_chat_id}')
+      print(f'📤 Ответ успешно отправлен в чат {target_chat_id}', flush=True)
     else:
-      print(f'Не удалось получить ответ от ИИ.')
+      print('⚠️ Не удалось сформировать ответ от ИИ.', flush=True)
 
 
 @app.route('/' + BOT_TOKEN, methods=['POST'])
@@ -117,4 +121,4 @@ def ping():
 
 
 if __name__ == '__main__':
-  app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)))
+  app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 10000)))
