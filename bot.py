@@ -38,8 +38,8 @@ def ask_ai(prompt_text):
           f'🔄 Отправка запроса в Groq (попытка {attempt + 1})...', flush=True
       )
 
-      response = ai_client.chat.completions.create(
-          model='llama-3.3-70b-versatile',
+     response = ai_client.chat.completions.create(
+          model='openai/gpt-oss-120b',  # <--- Замените на эту модель
           messages=[
               {'role': 'system', 'content': SYSTEM_PROMPT},
               {'role': 'user', 'content': prompt_text},
