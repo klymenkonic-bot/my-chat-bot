@@ -2,16 +2,15 @@ import os
 import random
 import time
 from flask import Flask, request
-from google import genai
-from google.genai import types
+from groq import Groq  # Переходим на стабильный Groq вместо Gemini
 import telebot
 
 # Создаем Flask-приложение для вебхуков
 app = Flask(__name__)
 
 BOT_TOKEN = os.environ.get('BOT_TOKEN')
-# Клиент автоматически подтягивает GEMINI_API_KEY из переменных окружения Render
-ai_client = genai.Client()
+# Клиент Groq автоматически подтягивает GROQ_API_KEY из переменных окружения Render
+ai_client = Groq()
 
 # Если CHAT_ID не задан, по умолчанию 0 (для удобства тестов в ЛС)
 CHAT_ID_RAW = os.environ.get('CHAT_ID', '0')
@@ -32,28 +31,28 @@ SYSTEM_PROMPT = """
 
 
 def ask_ai(prompt_text):
-  # Делаем до 3 попыток на случай временных перегрузок сервера Google (ошибка 503)
+  # Делаем до 3 попыток на случай временных сбоев сети
   for attempt in range(3):
     try:
-      print(f'🔄 Отправка запроса в Gemini (попытка {attempt + 1})...', flush=True)
-      
-      response = ai_client.models.generate_content(
-          model='gemini-3.8-flash',
-          contents=prompt_text,
-          config=types.GenerateContentConfig(
-              system_instruction=SYSTEM_PROMPT,
-              temperature=0.9,
-          ),
+      print(
+          f'🔄 Отправка запроса в Groq (попытка {attempt + 1})...', flush=True
       )
-      
-      print('✅ Ответ от Gemini успешно получен.', flush=True)
-      return response.text.strip()
+
+      response = ai_client.chat.completions.create(
+          model='llama-3.3-70b-versatile',
+          messages=[
+              {'role': 'system', 'content': SYSTEM_PROMPT},
+              {'role': 'user', 'content': prompt_text},
+          ],
+          temperature=0.9,
+      )
+
+      print('✅ Ответ от Groq успешно получен.', flush=True)
+      return response.choices[0].message.content.strip()
     except Exception as e:
       print(f'⚠️ Ошибка ИИ (попытка {attempt + 1}): {e}', flush=True)
-      if '503' in str(e) or 'UNAVAILABLE' in str(e):
-        time.sleep(2)
-        continue
-      break
+      time.sleep(2)
+      continue
   return None
 
 
@@ -117,14 +116,12 @@ def handle_message(message):
 import threading
 
 
-# Изменяем обработчик вебхука, чтобы он отвечал Telegram мгновенно
+# Обработчик вебхука с мгновенным возвратом 200 OK через фоновый поток
 @app.route('/' + BOT_TOKEN, methods=['POST'])
 def get_message():
   json_string = request.get_data().decode('utf-8')
   update = telebot.types.Update.de_json(json_string)
 
-  # Запускаем обработку сообщения в фоновом потоке,
-  # чтобы Flask мгновенно вернул Telegram код 200 и не блокировал очередь
   t = threading.Thread(target=bot.process_new_updates, args=([update],))
   t.start()
 
