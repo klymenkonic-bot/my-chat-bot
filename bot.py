@@ -114,11 +114,20 @@ def handle_message(message):
       print('⚠️ Не удалось сформировать ответ от ИИ.', flush=True)
 
 
+import threading
+
+
+# Изменяем обработчик вебхука, чтобы он отвечал Telegram мгновенно
 @app.route('/' + BOT_TOKEN, methods=['POST'])
 def get_message():
   json_string = request.get_data().decode('utf-8')
   update = telebot.types.Update.de_json(json_string)
-  bot.process_new_updates([update])
+
+  # Запускаем обработку сообщения в фоновом потоке,
+  # чтобы Flask мгновенно вернул Telegram код 200 и не блокировал очередь
+  t = threading.Thread(target=bot.process_new_updates, args=([update],))
+  t.start()
+
   return '!', 200
 
 
